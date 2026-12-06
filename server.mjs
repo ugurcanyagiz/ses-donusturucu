@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const port = Number(process.env.PORT || 3000);
 const bind = process.env.HOST || '127.0.0.1';
+const maxMp3Bytes = Number(process.env.MAX_MP3_BYTES || Infinity);
 const html = await readFile(new URL('./index.html', import.meta.url));
 const qualities = new Set(['128', '192', '320']);
 const hosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
@@ -90,6 +91,7 @@ async function convert(req, res) {
     if (!file) return reply(res, 422, 'Yalnızca 30 dakikaya kadar olan, canlı yayında olmayan videolar dönüştürülebilir.');
     const filePath = join(folder, file);
     const { size } = await stat(filePath);
+    if (size > maxMp3Bytes) return reply(res, 413, 'MP3 dosyası bu sunucu için çok büyük. Daha düşük ses kalitesi ya da daha kısa bir video seç.');
     const filename = basename(file).replace(/[^a-zA-Z0-9._-]/g, '_');
     res.writeHead(200, {
       'Content-Type': 'audio/mpeg',
@@ -103,6 +105,10 @@ async function convert(req, res) {
     if (error.code === 'ENOENT') return reply(res, 503, 'Sunucuda yt-dlp bulunamadı.');
     if (error.killed) return reply(res, 504, 'Dönüşüm zaman aşımına uğradı.');
     if (/ffmpeg|ffprobe/i.test(error.stderr ?? '')) return reply(res, 503, 'Sunucuda FFmpeg veya FFprobe çalıştırılamadı.');
+    if (/not a bot|login required|sign in to confirm/i.test(error.stderr ?? '')) {
+      console.warn('YouTube requested sign-in from the hosting network.');
+      return reply(res, 502, 'YouTube bu sunucudan gelen isteğe giriş doğrulaması istedi.');
+    }
     return reply(res, 502, 'Video alınamadı. Bağlantıyı kontrol et ve tekrar dene.');
   } finally {
     res.removeListener('close', cancel);
