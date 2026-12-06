@@ -73,11 +73,14 @@ async function convert(req, res) {
   let folder;
   try {
     folder = await mkdtemp(join(tmpdir(), 'ses-donusturucu-'));
+    const maxDuration = Number.isFinite(maxMp3Bytes)
+      ? Math.min(1800, Math.floor((maxMp3Bytes - 4096) * 8 / (Number(form.quality) * 1000)))
+      : 1800;
     const args = [
       '--ignore-config', '--no-playlist', '--no-progress', '--no-warnings',
       '--socket-timeout', '12', '--retries', '1', '--fragment-retries', '1',
       '--js-runtimes', 'node',
-      '--match-filter', '!is_live & duration <= 1800',
+      '--match-filter', '!is_live & duration <= ' + maxDuration,
       '--max-filesize', '80M', '-f', 'bestaudio',
       '--extract-audio', '--audio-format', 'mp3', '--audio-quality', form.quality + 'K',
       '--no-mtime', '--restrict-filenames', '--trim-filenames', '100',
@@ -88,10 +91,16 @@ async function convert(req, res) {
       signal: controller.signal, timeout: 180_000, windowsHide: true, maxBuffer: 1024 * 1024,
     });
     const file = (await readdir(folder)).find(name => name.endsWith('.mp3'));
-    if (!file) return reply(res, 422, 'Yalnızca 30 dakikaya kadar olan, canlı yayında olmayan videolar dönüştürülebilir.');
+    if (!file) {
+      const constraint = maxDuration < 1800
+        ? 'Bu kalitede en fazla ' + maxDuration + ' saniyelik video indirilebilir. Daha düşük kalite ya da daha kısa video seç.'
+        : 'En fazla 30 dakikalık videolar dönüştürülebilir.';
+      return reply(res, 422, 'Video dönüştürülemedi. ' + constraint + ' Canlı yayınlar ve aşırı büyük kaynak dosyalar desteklenmez.');
+    }
     const filePath = join(folder, file);
     const { size } = await stat(filePath);
     if (size > maxMp3Bytes) return reply(res, 413, 'MP3 dosyası bu sunucu için çok büyük. Daha düşük ses kalitesi ya da daha kısa bir video seç.');
+    if (size === 0) return reply(res, 502, 'YouTube’dan oynatılabilir ses alınamadı.');
     const filename = basename(file).replace(/[^a-zA-Z0-9._-]/g, '_');
     res.writeHead(200, {
       'Content-Type': 'audio/mpeg',
@@ -105,11 +114,18 @@ async function convert(req, res) {
     if (error.code === 'ENOENT') return reply(res, 503, 'Sunucuda yt-dlp bulunamadı.');
     if (error.killed) return reply(res, 504, 'Dönüşüm zaman aşımına uğradı.');
     if (/ffmpeg|ffprobe/i.test(error.stderr ?? '')) return reply(res, 503, 'Sunucuda FFmpeg veya FFprobe çalıştırılamadı.');
-    if (/not a bot|login required|sign in to confirm/i.test(error.stderr ?? '')) {
+    const details = error.stderr ?? '';
+    if (/not a bot|automated traffic|unusual traffic/i.test(details)) {
       console.warn('YouTube requested sign-in from the hosting network.');
-      return reply(res, 502, 'YouTube bu sunucudan gelen isteğe giriş doğrulaması istedi.');
+      return reply(res, 502, 'YouTube, Vercel sunucusunun video erişimini engelledi. Bu bağlantıdan MP3 alınamadı.');
     }
-    return reply(res, 502, 'Video alınamadı. Bağlantıyı kontrol et ve tekrar dene.');
+    if (/private video|login required|sign in to confirm|members.only|age.restricted/i.test(details)) {
+      return reply(res, 422, 'Bu video hesapla giriş veya özel erişim gerektiriyor.');
+    }
+    if (/video unavailable|has been removed|does not exist/i.test(details)) {
+      return reply(res, 422, 'YouTube videosu kullanılamıyor. Bağlantıyı kontrol et.');
+    }
+    return reply(res, 502, 'YouTube’dan video alınamadı. Biraz sonra tekrar dene.');
   } finally {
     res.removeListener('close', cancel);
     active = false;
