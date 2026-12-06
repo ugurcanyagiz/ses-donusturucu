@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141714">
+<title>Ses Dönüştürücü</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #f1f1e8; background: #141714; }
+  body { margin: 0; }
+  main { width: min(100% - 36px, 650px); margin: clamp(40px, 11vh, 120px) auto; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 40px; }
+  h1 { font-size: clamp(2.4rem, 8.3vw, 4.5rem); line-height: .97; margin: 0; letter-spacing: -.08em; }
+  h1 span { display: block; color: #ddfa97; }
+  .wave { display: flex; align-items: center; justify-content: center; gap: clamp(4px, 1vw, 8px); flex: 0 0 24%; min-height: 106px; }
+  .wave i { display: block; width: clamp(3px, .8vw, 7px); height: var(--height); background: #ddfa97; border-radius: 8px; opacity: var(--opacity, 1); }
+  form { padding: clamp(18px, 5vw, 34px); border-radius: 24px; border: 1px solid #383f33; background: #1e231c; }
+  label, legend { display: block; font-weight: 650; padding: 0; margin: 0 0 8px; }
+  input[type=url], button { width: 100%; font: inherit; border: 1px solid #50594c; border-radius: 12px; min-height: 52px; }
+  input[type=url] { padding: 0 14px; background: #141714; color: inherit; }
+  input::placeholder { color: #a9b2a2; }
+  fieldset { border: 0; padding: 0; margin: 20px 0 23px; min-width: 0; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choice { position: relative; cursor: pointer; margin: 0; font-size: .875rem; }
+  .choice input { position: absolute; opacity: 0; }
+  .choice span { display: block; border: 1px solid #50594c; border-radius: 32px; padding: 8px 13px; }
+  .choice input:checked + span { border-color: #ddfa97; color: #ddfa97; background: #303a24; }
+  :focus-visible, .choice input:focus-visible + span { outline: 3px solid #ddfa97; outline-offset: 3px; }
+  button { cursor: pointer; background: #ddfa97; color: #141714; border-color: transparent; font-weight: 750; }
+  button:hover:not(:disabled) { background: #e9ffb9; }
+  button:disabled { opacity: .65; cursor: wait; }
+  p { margin: 0; }
+  #status:not(:empty) { margin-top: 16px; }
+  #status[data-error] { color: #ffc1ad; }
+  #result { display: block; margin-top: 10px; color: #ddfa97; overflow-wrap: anywhere; }
+  #result[hidden] { display: none; }
+  .note { margin: 16px 2px 0; font-size: .85rem; color: #b8c0b1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>YouTube’dan <span>MP3’e.</span></h1>
+    <div class="wave" aria-hidden="true">
+      <i style="--height:16px;--opacity:.44"></i><i style="--height:31px;--opacity:.68"></i><i style="--height:54px"></i><i style="--height:78px"></i><i style="--height:104px"></i><i style="--height:67px"></i><i style="--height:47px"></i><i style="--height:28px;--opacity:.68"></i><i style="--height:14px;--opacity:.44"></i>
+    </div>
+  </header>
+  <form id="converter">
+    <label for="url">YouTube bağlantısı</label>
+    <input id="url" name="url" type="url" placeholder="https://youtu.be/…" required maxlength="2048" autocomplete="off" spellcheck="false">
+    <fieldset>
+      <legend>Ses kalitesi</legend>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="quality" value="128"><span>128 kbps</span></label>
+        <label class="choice"><input type="radio" name="quality" value="192" checked><span>192 kbps</span></label>
+        <label class="choice"><input type="radio" name="quality" value="320"><span>320 kbps</span></label>
+      </div>
+    </fieldset>
+    <button id="submit">MP3’e dönüştür</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <a id="result" hidden>MP3’ü indir</a>
+  </form>
+  <p class="note">Yalnızca indirme ve dönüştürme iznin olan videoları kullan. Video en fazla 30 dakika olabilir.</p>
+</main>
+<script>
+  const form = document.querySelector('#converter');
+  const button = document.querySelector('#submit');
+  const status = document.querySelector('#status');
+  const result = document.querySelector('#result');
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    if (result.hasAttribute('href')) URL.revokeObjectURL(result.href);
+    result.removeAttribute('href');
+    result.hidden = true;
+    status.removeAttribute('data-error');
+    status.textContent = 'MP3 hazırlanıyor…';
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'Dönüşüm tamamlanamadı. Tekrar dene.');
+      }
+      if (response.headers.get('Content-Type') !== 'audio/mpeg') throw new Error('Sunucudan MP3 alınamadı.');
+      const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+      result.download = name || 'youtube.mp3';
+      result.href = URL.createObjectURL(await response.blob());
+      result.hidden = false;
+      status.textContent = 'MP3 hazır.';
+    } catch (error) {
+      status.setAttribute('data-error', '');
+      status.textContent = error instanceof TypeError ? 'Sunucuya ulaşılamadı.' : error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
