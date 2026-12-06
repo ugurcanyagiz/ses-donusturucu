@@ -13,3 +13,7 @@ Uygulama bir seferde tek dönüşüm yapar ve 30 dakikaya kadar olan tamamlanmı
 ## Barındırma
 
 GitHub Pages statik dosya barındırır. Bu uygulamanın YouTube bağlantısını işlemesi için internete çıkabilen bir Node.js sunucusu, güncel yt-dlp ve FFmpeg gerekir. Yerelde varsayılan ayar `HOST=127.0.0.1` ve `PORT=3000` değerlerini kullanır. Bir sunucuda platformun portunu ve bağlanma adresini ortam değişkenleriyle belirle. Halka açık bir kurulumda HTTPS, erişim kontrolü ve istek kotasını barındırma katmanında yapılandır. YouTube bazı barındırma ağlarından gelen istekleri reddedebilir.
+
+### Vercel
+
+Kök dizindeki Dockerfile, Vercel Container Runtime için Node.js, yt-dlp ve FFmpeg'i birlikte kurar. Vercel yanıt sınırı nedeniyle bu kurulum en fazla 4,4 MB MP3 döndürür. Boyut sınırı aşılırsa daha düşük kalite veya daha kısa bir video seçilebilir.
